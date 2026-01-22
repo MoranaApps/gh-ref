@@ -534,7 +534,95 @@ test('Extract host from SSH remote', () => {
 
 ---
 
-### Task 3.3: Add Settings Validation
+### Task 3.3: Add Timeout Configuration for Git Commands
+**Priority**: HIGH (Enterprise)  
+**Effort**: 1-2 hours  
+**Owner**: TBD
+
+**Description**:  
+Add configurable timeout for git command execution to prevent hangs on slow/unavailable git in enterprise environments.
+
+**Changes**:
+- [ ] Add `githubRef.timeout` setting (default: 5000ms)
+- [ ] Apply timeout to async git exec calls
+- [ ] Show warning message if timeout exceeded
+- [ ] Add tests for timeout scenarios
+
+**Implementation**:
+```typescript
+const timeout = config.get<number>('timeout', 5000);
+const controller = new AbortController();
+const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+try {
+  const { stdout } = await execAsync('git config --get remote.origin.url', { 
+    cwd, 
+    signal: controller.signal 
+  });
+  clearTimeout(timeoutId);
+  return stdout.trim();
+} catch (error) {
+  if (error.name === 'AbortError') {
+    vscode.window.showWarningMessage('Git command timed out');
+  }
+  return null;
+}
+```
+
+**Acceptance Criteria**:
+- ✅ Timeout configurable via setting
+- ✅ Default timeout is 5 seconds
+- ✅ Graceful handling when timeout exceeded
+- ✅ Warning message shown to user
+- ✅ Tests cover timeout scenarios
+
+---
+
+### Task 3.4: Implement Host Whitelist Security Feature
+**Priority**: HIGH (Enterprise)  
+**Effort**: 2-3 hours  
+**Owner**: TBD
+
+**Description**:  
+Add `allowedHosts` whitelist to restrict which GitHub hosts can be opened (enterprise security requirement).
+
+**Changes**:
+- [ ] Add `githubRef.security.allowedHosts` setting (array of strings)
+- [ ] Validate constructed URLs against whitelist before opening
+- [ ] Show error if host not in whitelist
+- [ ] Empty array = allow all hosts (default)
+- [ ] Add tests for whitelist validation
+
+**Implementation**:
+```typescript
+const allowedHosts = config.get<string[]>('security.allowedHosts', []);
+
+function validateUrl(url: string, allowedHosts: string[]): boolean {
+  if (allowedHosts.length === 0) return true; // Allow all
+  
+  const hostname = new URL(url).hostname;
+  return allowedHosts.includes(hostname);
+}
+
+// In command handler
+if (!validateUrl(url, allowedHosts)) {
+  vscode.window.showErrorMessage(
+    `Host ${new URL(url).hostname} is not in allowed hosts list`
+  );
+  return;
+}
+```
+
+**Acceptance Criteria**:
+- ✅ Whitelist configurable via setting
+- ✅ Empty array allows all hosts
+- ✅ Non-whitelisted hosts blocked with error message
+- ✅ Tests cover whitelist scenarios
+- ✅ Documentation includes enterprise use case
+
+---
+
+### Task 3.5: Add Settings Validation
 **Priority**: LOW  
 **Effort**: 1 hour  
 **Owner**: TBD
@@ -554,13 +642,280 @@ Validate `baseUrl` setting to ensure it's a valid HTTPS URL.
 
 ---
 
-## Phase 4: UX Enhancements (OPTIONAL)
+## Phase 4: Security & Compliance (ENTERPRISE)
+
+**Goal**: Implement enterprise security, compliance, and operational features  
+**Estimated Effort**: 2-3 days  
+**Target Completion**: Sprint 4
+
+### Task 4.1: Implement Privacy-Compliant Telemetry
+**Priority**: MEDIUM (Enterprise)  
+**Effort**: 3-4 hours  
+**Owner**: TBD
+
+**Description**:  
+Add optional, privacy-preserving telemetry for enterprise diagnostics and usage tracking.
+
+**Changes**:
+- [ ] Add `githubRef.telemetry.enabled` setting (default: false)
+- [ ] Respect VS Code global telemetry setting (`telemetry.telemetryLevel`)
+- [ ] Collect only anonymous, aggregated metrics
+- [ ] Never include PII, repo names, URLs, or file paths
+- [ ] Add documentation on data collection
+
+**Telemetry Events**:
+```typescript
+{
+  event: "referenceOpened",
+  properties: {
+    referenceType: "issue" | "pr" | "commit" | "branch" | "repo",
+    wasShorthand: boolean,
+    executionTimeMs: number
+  }
+}
+```
+
+**Acceptance Criteria**:
+- ✅ Telemetry disabled by default
+- ✅ Respects global VS Code telemetry settings
+- ✅ No PII collected (GDPR compliant)
+- ✅ Documentation clearly explains data collection
+- ✅ Tests verify no sensitive data in events
+
+---
+
+### Task 4.2: Add Structured Logging for Enterprise
+**Priority**: MEDIUM (Enterprise)  
+**Effort**: 2-3 hours  
+**Owner**: TBD
+
+**Description**:  
+Implement structured logging for enterprise log aggregation and troubleshooting.
+
+**Changes**:
+- [ ] Create extension output channel: "GitHub Reference"
+- [ ] Implement log levels: ERROR, WARN, INFO, DEBUG
+- [ ] Add configuration: `githubRef.logging.level`
+- [ ] Optional JSON format for log aggregation tools
+- [ ] Log key events: command invocation, git errors, parsing failures
+
+**Implementation**:
+```typescript
+const logger = vscode.window.createOutputChannel('GitHub Reference');
+
+function log(level: string, message: string, data?: any) {
+  const timestamp = new Date().toISOString();
+  const logEntry = { timestamp, level, message, ...data };
+  logger.appendLine(JSON.stringify(logEntry));
+}
+
+// Usage
+log('INFO', 'Opening GitHub reference', { type: 'issue' });
+log('ERROR', 'Git command failed', { error: error.message });
+```
+
+**Acceptance Criteria**:
+- ✅ Output channel appears in VS Code Output panel
+- ✅ Log levels configurable
+- ✅ JSON format option for enterprise tools
+- ✅ Sensitive data excluded from logs
+
+---
+
+### Task 4.3: Implement Health Check Diagnostic Command
+**Priority**: HIGH (Enterprise)  
+**Effort**: 2-3 hours  
+**Owner**: TBD
+
+**Description**:  
+Add diagnostic command to help troubleshoot configuration and connectivity issues.
+
+**Changes**:
+- [ ] Register command: `githubRef.checkHealth`
+- [ ] Validate configuration settings
+- [ ] Test git access and remote resolution
+- [ ] Test URL construction for each reference type
+- [ ] Output diagnostic report to Output panel
+- [ ] Option to copy report for support tickets
+
+**Diagnostic Checks**:
+1. Extension activation status
+2. Configuration validation (baseUrl, timeout, allowedHosts)
+3. Git availability and version
+4. Workspace folder detection
+5. Git remote resolution (if in repo)
+6. Sample URL construction for each reference type
+7. Proxy configuration (from VS Code settings)
+
+**Output Example**:
+```
+GitHub Reference Extension - Diagnostic Report
+================================================
+Extension Version: 1.0.0
+VS Code Version: 1.85.0
+
+Configuration:
+  ✓ Base URL: https://github.mycorp.com
+  ✓ Timeout: 5000ms
+  ✓ Allowed Hosts: github.com, github.mycorp.com
+  ✓ Telemetry: disabled
+
+Git Status:
+  ✓ Git found: /usr/bin/git (v2.39.0)
+  ✓ Workspace folder: /home/user/project
+  ✓ Remote origin: git@github.mycorp.com:org/repo.git
+  ✓ Parsed as: org/repo (host: github.mycorp.com)
+
+Reference Tests:
+  ✓ org/repo#123 → https://github.mycorp.com/org/repo/issues/123
+  ✓ #123 → https://github.mycorp.com/org/repo/issues/123
+  ✓ org/repo!456 → https://github.mycorp.com/org/repo/pull/456
+
+Network:
+  ✓ Proxy: http://proxy.mycorp.com:8080
+  ✓ Proxy SSL: strict
+
+All checks passed ✓
+```
+
+**Acceptance Criteria**:
+- ✅ Command available in Command Palette
+- ✅ Comprehensive diagnostic checks
+- ✅ Clear output format
+- ✅ Option to copy report to clipboard
+- ✅ Helps resolve 80% of support issues
+
+---
+
+### Task 4.4: Add Dependency Security Scanning to CI
+**Priority**: HIGH (Enterprise)  
+**Effort**: 1-2 hours  
+**Owner**: TBD
+
+**Description**:  
+Add automated dependency vulnerability scanning to CI pipeline.
+
+**Changes**:
+- [ ] Add `npm audit` step to CI workflow
+- [ ] Fail build on high/critical vulnerabilities
+- [ ] Generate vulnerability report
+- [ ] Upload report as CI artifact
+
+**CI Workflow Addition**:
+```yaml
+- name: Security Audit
+  run: npm audit --audit-level=high
+
+- name: Generate Audit Report
+  run: npm audit --json > audit-report.json
+  continue-on-error: true
+
+- name: Upload Audit Report
+  uses: actions/upload-artifact@v3
+  with:
+    name: security-audit
+    path: audit-report.json
+```
+
+**Acceptance Criteria**:
+- ✅ npm audit runs on every CI build
+- ✅ Build fails on high/critical vulnerabilities
+- ✅ Vulnerability report available as artifact
+
+---
+
+### Task 4.5: Generate Software Bill of Materials (SBOM)
+**Priority**: MEDIUM (Enterprise)  
+**Effort**: 2 hours  
+**Owner**: TBD
+
+**Description**:  
+Generate SBOM for enterprise security audits and compliance.
+
+**Changes**:
+- [ ] Add SBOM generation to CI workflow
+- [ ] Use `@cyclonedx/bom` or similar tool
+- [ ] Generate both JSON and XML formats
+- [ ] Upload SBOM as release artifact
+- [ ] Include SBOM in package distribution
+
+**CI Workflow Addition**:
+```yaml
+- name: Generate SBOM
+  run: |
+    npm install -g @cyclonedx/cyclonedx-npm
+    cyclonedx-npm --output-file sbom.json
+    
+- name: Upload SBOM
+  uses: actions/upload-artifact@v3
+  with:
+    name: sbom
+    path: sbom.json
+```
+
+**Acceptance Criteria**:
+- ✅ SBOM generated on every release
+- ✅ SBOM includes all dependencies
+- ✅ SBOM available in multiple formats
+- ✅ SBOM included in release artifacts
+
+---
+
+### Task 4.6: Add CodeQL Security Scanning
+**Priority**: MEDIUM (Enterprise)  
+**Effort**: 1-2 hours  
+**Owner**: TBD
+
+**Description**:  
+Add CodeQL static analysis for security vulnerability detection.
+
+**Changes**:
+- [ ] Create `.github/workflows/codeql.yml`
+- [ ] Configure for JavaScript/TypeScript
+- [ ] Run on PRs and weekly schedule
+- [ ] Upload SARIF results to GitHub Security tab
+
+**Workflow**:
+```yaml
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 0 * * 0' # Weekly
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+    steps:
+      - uses: actions/checkout@v3
+      - uses: github/codeql-action/init@v2
+        with:
+          languages: javascript
+      - uses: github/codeql-action/autobuild@v2
+      - uses: github/codeql-action/analyze@v2
+```
+
+**Acceptance Criteria**:
+- ✅ CodeQL runs on all PRs
+- ✅ Weekly scheduled scans
+- ✅ Results visible in Security tab
+- ✅ High/critical issues block merge
+
+---
+
+## Phase 5: UX Enhancements (OPTIONAL)
 
 **Goal**: Improve user experience with additional commands and features  
 **Estimated Effort**: 2-4 days  
-**Target Completion**: Sprint 4-5
+**Target Completion**: Sprint 5-6
 
-### Task 4.1: Add "Copy URL" Command
+### Task 5.1: Add "Copy URL" Command
 **Priority**: LOW  
 **Effort**: 2-3 hours  
 **Owner**: TBD
@@ -747,13 +1102,13 @@ Show status bar item when cursor is on a GitHub reference.
 
 ---
 
-## Phase 5: CI/CD & Automation
+## Phase 6: CI/CD & Automation
 
 **Goal**: Automate build, test, and release processes  
 **Estimated Effort**: 1-2 days  
-**Target Completion**: Sprint 4
+**Target Completion**: Sprint 5
 
-### Task 5.1: Create GitHub Actions CI Workflow
+### Task 7.1: Create GitHub Actions CI Workflow
 **Priority**: MEDIUM  
 **Effort**: 3-4 hours  
 **Owner**: TBD
@@ -800,7 +1155,7 @@ jobs:
 
 ---
 
-### Task 5.2: Add Code Coverage Reporting
+### Task 7.2: Add Code Coverage Reporting
 **Priority**: LOW  
 **Effort**: 2 hours  
 **Owner**: TBD
@@ -821,7 +1176,7 @@ Generate and upload code coverage reports to track test quality.
 
 ---
 
-### Task 5.3: Automate VSIX Packaging on Release
+### Task 6.3: Automate VSIX Packaging on Release
 **Priority**: MEDIUM  
 **Effort**: 2-3 hours  
 **Owner**: TBD
@@ -872,7 +1227,7 @@ jobs:
 
 ---
 
-### Task 5.4: Add CodeQL Security Scanning (Optional)
+### Task 6.4: Add CodeQL Security Scanning (Optional)
 **Priority**: LOW  
 **Effort**: 1-2 hours  
 **Owner**: TBD
@@ -893,13 +1248,13 @@ Enable CodeQL for automated security vulnerability detection.
 
 ---
 
-## Phase 6: Git Remote Caching (OPTIONAL)
+## Phase 7: Git Remote Caching (OPTIONAL)
 
 **Goal**: Improve performance with smart caching  
 **Estimated Effort**: 3-4 hours  
 **Target Completion**: Sprint 5
 
-### Task 6.1: Implement Workspace-Scoped Cache
+### Task 7.1: Implement Workspace-Scoped Cache
 **Priority**: LOW  
 **Effort**: 2-3 hours  
 **Owner**: TBD
@@ -944,7 +1299,7 @@ async function getCachedRemote(cwd: string): Promise<ParsedRemote | null> {
 
 ---
 
-### Task 6.2: Add Cache Configuration Setting
+### Task 7.2: Add Cache Configuration Setting
 **Priority**: LOW  
 **Effort**: 1 hour  
 **Owner**: TBD
@@ -1059,9 +1414,122 @@ Test each reference by placing cursor and pressing Ctrl+Alt+G:
 
 ---
 
+### Task D.4: Create Enterprise Deployment Guide
+**Priority**: HIGH (Enterprise)  
+**Effort**: 2-3 hours  
+**Owner**: TBD
+
+**Description**:  
+Create comprehensive deployment documentation for enterprise IT departments.
+
+**Changes**:
+- [ ] Create `docs/ENTERPRISE.md`
+- [ ] Document deployment options (marketplace, private registry, VSIX)
+- [ ] Group Policy deployment instructions (Windows)
+- [ ] Puppet/Ansible automation examples (Linux/macOS)
+- [ ] Configuration management (settings.json templates)
+- [ ] Security review checklist
+- [ ] Compliance features documentation
+- [ ] Troubleshooting guide
+
+**Content Structure**:
+```markdown
+# Enterprise Deployment Guide
+
+## Deployment Options
+1. VS Code Marketplace
+2. Private Extension Marketplace
+3. Direct VSIX Installation
+4. Automated Deployment
+
+## Security & Compliance
+- Host whitelisting
+- Timeout configuration
+- Telemetry controls
+- Data privacy guarantees
+
+## Configuration Templates
+- settings.json examples
+- Group Policy templates
+- Ansible playbook
+- Puppet manifest
+
+## Support & Troubleshooting
+- Health check diagnostic
+- Log collection
+- Common issues
+```
+
+**Acceptance Criteria**:
+- ✅ Complete deployment instructions for all methods
+- ✅ Security features documented
+- ✅ Configuration templates provided
+- ✅ Troubleshooting guide included
+
+---
+
+### Task D.5: Document Security Model and Threat Analysis
+**Priority**: HIGH (Enterprise)  
+**Effort**: 2-3 hours  
+**Owner**: TBD
+
+**Description**:  
+Create security documentation for enterprise security reviews.
+
+**Changes**:
+- [ ] Create `docs/SECURITY.md`
+- [ ] Document threat model
+- [ ] List security mitigations
+- [ ] Explain data handling and privacy
+- [ ] Compliance features (GDPR, SOC 2 alignment)
+- [ ] Vulnerability disclosure process
+
+**Content Structure**:
+```markdown
+# Security Model
+
+## Threat Model
+- Untrusted user input
+- Git command injection risks
+- Information disclosure
+- Unauthorized URL opens
+
+## Security Mitigations
+- URL validation and sanitization
+- Host whitelisting
+- Input validation
+- Read-only git access
+- No network calls
+
+## Data Privacy
+- No PII collection
+- Optional telemetry (disabled by default)
+- In-memory cache only
+- GDPR compliance
+
+## Compliance Features
+- SOC 2 alignment
+- Audit logging
+- Zero trust model
+- Air-gapped support
+
+## Vulnerability Disclosure
+- Contact: security@example.com
+- Response SLA: 48 hours
+- Security advisories
+```
+
+**Acceptance Criteria**:
+- ✅ Threat model documented
+- ✅ All mitigations explained
+- ✅ Privacy guarantees clear
+- ✅ Compliance features listed
+
+---
+
 ## Summary & Priorities
 
-### Critical Path (Must Do)
+### Critical Path (Must Do) - Foundation
 1. ✅ Task 1.1: Fix activation events
 2. Task 1.2: Make git async
 3. Task 1.3: Fix workspace scoping
@@ -1069,19 +1537,60 @@ Test each reference by placing cursor and pressing Ctrl+Alt+G:
 
 **Estimated Total**: 4-6 hours
 
-### Recommended (Should Do)
+### Recommended (Should Do) - Production Ready
 1. All Phase 2 tasks (enhanced parsing): 1-2 days
-2. Task 3.1, 3.2: Configuration & enterprise support: 4-6 hours
-3. Task 5.1, 5.3: CI automation: 5-7 hours
+2. Phase 3 tasks (configuration & enterprise support): 8-12 hours
+   - Task 3.1: Base URL setting
+   - Task 3.2: Auto-detect host
+   - Task 3.3: Timeout configuration
+   - Task 3.4: Host whitelist security
+3. Phase 6 tasks (CI automation): 5-7 hours
 
-**Estimated Total**: 2-3 days
+**Estimated Total**: 3-4 days
 
-### Optional (Nice to Have)
-1. Phase 4 tasks: UX enhancements: 2-4 days
-2. Phase 6 tasks: Caching: 3-4 hours
-3. Task 5.2, 5.4: Coverage & CodeQL: 3-4 hours
+### Enterprise Priority (Should Do) - Enterprise Ready
+1. Phase 4 tasks (security & compliance): 2-3 days
+   - Task 4.1: Privacy-compliant telemetry
+   - Task 4.2: Structured logging
+   - Task 4.3: Health check diagnostics
+   - Task 4.4: Dependency security scanning
+   - Task 4.5: SBOM generation
+   - Task 4.6: CodeQL scanning
+2. Enterprise configuration (Phase 3.3, 3.4): 4-6 hours
+3. Enterprise CI/CD enhancements: 3-4 hours
+
+**Estimated Total**: 3-4 days
+
+**Enterprise Value Proposition**:
+- Reduced security review time (built-in compliance)
+- Lower support burden (diagnostics, structured logging)
+- Faster enterprise adoption (IT-approved features)
+- Risk mitigation (timeout, host whitelist)
+
+### Optional (Nice to Have) - Enhanced UX
+1. Phase 5 tasks: UX enhancements: 2-4 days
+2. Phase 7 tasks: Caching optimization: 3-4 hours
 
 **Estimated Total**: 2-5 days
+
+---
+
+## Recommended Implementation Path
+
+### Path A: Open Source (Minimal)
+**Timeline**: 1-2 weeks  
+**Phases**: 1 → 2 → 3 (basic) → 6 (basic CI)  
+**Result**: Solid open-source extension with good test coverage
+
+### Path B: Enterprise Ready (Recommended)
+**Timeline**: 3-4 weeks  
+**Phases**: 1 → 2 → 3 (full) → 4 (full) → 6 (full)  
+**Result**: Enterprise-grade extension ready for organizational deployment with security, compliance, and operational features
+
+### Path C: Feature Complete
+**Timeline**: 5-6 weeks  
+**Phases**: All phases  
+**Result**: Full-featured extension with all UX enhancements and optimizations
 
 ---
 
